@@ -1,14 +1,7 @@
-import { Account, Client, Functions, ID } from 'appwrite';
+import { createAuthClient } from '@neon/auth';
 import './style.css';
 
-const APPWRITE_ENDPOINT = 'https://fra.cloud.appwrite.io/v1';
-const APPWRITE_PROJECT = 'ethan-business';
-const ONBOARDING_FUNCTION = 'ethan-business-onboarding';
-const BUSINESS_FUNCTION = 'ethan-business-api';
-
-const client = new Client().setEndpoint(APPWRITE_ENDPOINT).setProject(APPWRITE_PROJECT);
-const account = new Account(client);
-const functions = new Functions(client);
+const authClient = createAuthClient(import.meta.env.VITE_NEON_AUTH_URL);
 const root = document.querySelector('#app');
 
 const state = {
@@ -16,6 +9,7 @@ const state = {
   register: false,
   authEmail: '',
   authName: '',
+  verifyEmail: null,
   businesses: [],
   business: null,
   active: 'dashboard',
@@ -130,34 +124,31 @@ function parseExecution(execution) {
   return payload;
 }
 
-async function invoke(functionId, { path = '/', method = 'POST', body = null } = {}) {
-  // Appwrite JS SDK v18 uses positional arguments for createExecution.
-  const requestBody = body ? JSON.stringify(body) : '';
-  const requestHeaders = body ? { 'content-type': 'application/json' } : {};
-  const execution = await functions.createExecution(
-    functionId,
-    requestBody,
-    false,
-    path,
+async function apiRequest(url, { method = 'GET', body = null } = {}) {
+  const tokenResult = await authClient.token();
+  if (tokenResult?.error) throw new Error(tokenResult.error.message || 'Your session has expired. Please sign in again.');
+  const token = tokenResult?.data?.token;
+  if (!token) throw new Error('Your session has expired. Please sign in again.');
+  const response = await fetch(url, {
     method,
-    requestHeaders
-  );
-  if (execution.status === 'failed' && !execution.responseBody) {
-    throw new Error(execution.stderr || 'The business service could not complete this request.');
-  }
-  return parseExecution(execution);
+    headers: { 'content-type': 'application/json', authorization: 'Bearer ' + token },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.error || 'The request could not be completed.');
+  return result;
 }
 
 async function onboardingRequest(path, method = 'GET', body = null) {
-  return invoke(ONBOARDING_FUNCTION, { path, method, body });
+  return apiRequest('/api/onboarding?path=' + encodeURIComponent(path), { method, body });
 }
 
 async function businessRequest(action, extra = {}) {
   if (!state.business?.teamId) throw new Error('Select a business workspace first.');
-  const result = await invoke(BUSINESS_FUNCTION, {
-    path: '/', method: 'POST', body: { action, teamId: state.business.teamId, ...extra }
+  return apiRequest('/api/business', {
+    method: 'POST',
+    body: { action, teamId: state.business.teamId, ...extra }
   });
-  return result;
 }
 
 function setNotice(message = '', error = '') {
@@ -242,19 +233,34 @@ function noticeMarkup() {
 }
 
 function authMarkup() {
+  const verification = state.verifyEmail ? `
+    <span class="eyebrow">ONE MORE SECURITY STEP</span>
+    <h2>Verify your email</h2>
+    <p class="subtext">Enter the verification code sent to <b>${esc(state.verifyEmail)}</b>.</p>
+    ${noticeMarkup()}
+    <form id="verify-form" class="form-stack">
+      <label>Six-digit verification code<input name="otp" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]{6}" placeholder="000000" required /></label>
+      <button class="button primary full" type="submit">Verify email <span>→</span></button>
+    </form>
+    <p class="auth-footnote">After verification, sign in with your email and password.</p>
+    <button class="text-button" data-action="back-to-signin">Back to sign in</button>
+  ` : `
+    <span class="eyebrow">YOUR BUSINESS, CONNECTED</span><h2>Welcome back</h2><p class="subtext">Sign in to continue to your business workspace.</p>${noticeMarkup()}
+    <form id="auth-form" class="form-stack">
+      <label>Email address<input type="email" name="email" placeholder="you@example.com" autocomplete="email" value="${esc(state.authEmail)}" required /></label>
+      <label>Password<div class="password-wrap"><input id="auth-password" type="password" name="password" placeholder="Enter your password" autocomplete="current-password" required minlength="8"/><button type="button" data-action="toggle-password">Show</button></div></label>
+      <div class="auth-options"><label class="check-label"><input type="checkbox" name="register" id="register-toggle"/> Create a new account</label><a href="#" data-action="forgot-password">Forgot password?</a></div>
+      <label id="name-field" class="${state.register ? '' : 'hidden'}">Your full name<input type="text" name="name" placeholder="Full name" autocomplete="name" value="${esc(state.authName)}" /></label>
+      <button class="button primary full" type="submit">${state.register ? 'Create account' : 'Sign in'} <span>→</span></button>
+    </form>
+    <div class="auth-divider"><span>SECURE BUSINESS ACCESS</span></div>
+    <p class="auth-footnote">By continuing, you agree to use ETHAN BUSINESS responsibly and keep your account credentials secure.</p>
+  `;
   return `
     <div class="auth-page">
-      <div class="auth-decoration"><div class="auth-orbit orbit-one"></div><div class="auth-orbit orbit-two"></div><div class="auth-decoration-copy"><div class="brand-mark light">E</div><span class="eyebrow">THE ETHAN BUSINESS PLATFORM</span><h1>Make your business<br/><em>work smarter.</em></h1><p>Bring your products, customers, sales and daily operations into one clear workspace.</p><div class="auth-feature-list"><div>✓ Clear business overview</div><div>✓ Inventory and sales management</div><div>✓ Invoices, expenses and bookings</div></div></div><div class="auth-decoration-foot">A product of ETHAN DIGITAL ACADEMY</div></div>
-      <div class="auth-panel"><div class="auth-card"><div class="brand compact"><div class="brand-mark">E</div><div><div class="brand-name">ETHAN <b>BUSINESS</b></div><div class="brand-tag">MANAGE. GROW. SUCCEED.</div></div></div><span class="eyebrow">YOUR BUSINESS, CONNECTED</span><h2>Welcome back</h2><p class="subtext">Sign in to continue to your business workspace.</p>${noticeMarkup()}
-        <form id="auth-form" class="form-stack">
-          <label>Email address<input type="email" name="email" placeholder="you@example.com" autocomplete="email" value="${esc(state.authEmail)}" required /></label>
-          <label>Password<div class="password-wrap"><input id="auth-password" type="password" name="password" placeholder="Enter your password" autocomplete="current-password" required minlength="8"/><button type="button" data-action="toggle-password">Show</button></div></label>
-          <div class="auth-options"><label class="check-label"><input type="checkbox" name="register" id="register-toggle"/> Create a new account</label><a href="#" data-action="forgot-password">Forgot password?</a></div>
-          <label id="name-field" class="${state.register ? '' : 'hidden'}">Your full name<input type="text" name="name" placeholder="Full name" autocomplete="name" value="${esc(state.authName)}" /></label>
-          <button class="button primary full" type="submit">${state.register ? 'Create account' : 'Sign in'} <span>→</span></button>
-        </form>
-        <div class="auth-divider"><span>SECURE BUSINESS ACCESS</span></div>
-        <p class="auth-footnote">By continuing, you agree to use ETHAN BUSINESS responsibly and keep your account credentials secure.</p>
+      <div class="auth-decoration"><div class="auth-orbit orbit-one"></div><div class="auth-orbit orbit-two"></div><div class="auth-decoration-copy"><div class="brand-mark light">E</div><span class="eyebrow">THE ETHAN BUSINESS PLATFORM</span><h1>Make your business<br/><em>work smarter.</em></h1><p>Bring your products, customers, sales and daily operations into one clear workspace.</p><div class="auth-feature-list"><div>✓ Clear business overview</div><div>✓ Inventory and sales management</div><div>✓ Invoices, expenses and bookings</div></div></div><div class="auth-decoration-foot">A product of ETHAN DIGITALS</div></div>
+      <div class="auth-panel"><div class="auth-card"><div class="brand compact"><div class="brand-mark">E</div><div><div class="brand-name">ETHAN <b>BUSINESS</b></div><div class="brand-tag">MANAGE. GROW. SUCCEED.</div></div></div>
+        ${verification}
         <div class="auth-copyright">© ${new Date().getFullYear()} ALLON-MAADIAH INTERNATIONAL LIMITED</div>
       </div></div>
     </div>`;
@@ -640,8 +646,11 @@ function validateCredentials(email, password) {
 
 async function signIn(email, password) {
   validateCredentials(email, password);
-  await account.createEmailPasswordSession(email, password);
-  state.user = await account.get();
+  const result = await authClient.signIn.email({ email, password });
+  if (result?.error) throw new Error(result.error.message || 'Unable to sign in.');
+  const sessionResult = await authClient.getSession();
+  if (sessionResult?.error) throw new Error(sessionResult.error.message || 'Unable to load your session.');
+  state.user = sessionResult?.data?.user || sessionResult?.data?.session?.user || result?.data?.user || null;
   await loadMyBusinesses();
   if (state.business) await navigate('dashboard');
   else render();
@@ -651,17 +660,30 @@ async function registerAccount(name, email, password) {
   validateCredentials(email, password);
   if (!name || name.trim().length < 2) throw new Error('Enter your full name.');
   if (password.length < 8) throw new Error('Your password must contain at least 8 characters.');
-  await account.create(ID.unique(), email, password, name.trim());
-  await account.createEmailPasswordSession(email, password);
-  state.user = await account.get();
-  await loadMyBusinesses();
+  const result = await authClient.signUp.email({ name: name.trim(), email, password });
+  if (result?.error) throw new Error(result.error.message || 'Unable to create your account.');
+  state.verifyEmail = email;
+  state.register = false;
+  setNotice('A verification code has been sent to your email address.');
+  render();
+}
+
+async function verifyAccount(form) {
+  const otp = String(new FormData(form).get('otp') || '').trim();
+  if (!/^\\d{6}$/.test(otp)) throw new Error('Enter the six-digit verification code.');
+  const result = await authClient.emailOtp.verifyEmail({ email: state.verifyEmail, otp });
+  if (result?.error) throw new Error(result.error.message || 'The verification code could not be accepted.');
+  state.authEmail = state.verifyEmail;
+  state.verifyEmail = null;
+  state.register = false;
+  setNotice('Your email has been verified. Sign in to continue.');
   render();
 }
 
 async function signOut() {
-  try { await account.deleteSession('current'); } catch {}
+  try { await authClient.signOut(); } catch {}
   state.user = null; state.business = null; state.businesses = []; state.stats = null; state.records = [];
-  state.active = 'dashboard'; state.register = false; state.search = ''; setNotice(); render();
+  state.active = 'dashboard'; state.register = false; state.verifyEmail = null; state.search = ''; setNotice(); render();
 }
 
 async function createBusiness(form) {
@@ -821,7 +843,13 @@ async function submitPayment(form) {
 root.addEventListener('submit', async event => {
   event.preventDefault();
   const form = event.target;
-  if (form.id === 'auth-form') {
+  if (form.id === 'verify-form') {
+    try {
+      showBusy('Verifying your email…');
+      await verifyAccount(form);
+    } catch (error) { setNotice('', error.message); }
+    finally { finishBusy(); render(); }
+  } else if (form.id === 'auth-form') {
     // Read directly from the live controls before any render can replace them.
     const emailControl = form.querySelector('input[name="email"]');
     const passwordControl = form.querySelector('input[name="password"]');
@@ -887,11 +915,13 @@ root.addEventListener('click', async event => {
     else if (action === 'invoice-payment') recordInvoicePayment(target.dataset.id, target.dataset.total, target.dataset.paid);
     else if (action === 'delete-record') await deleteRecord(target.dataset.table, target.dataset.id);
     else if (action === 'toggle-password') { const input = document.querySelector('#auth-password'); if (input) { input.type = input.type === 'password' ? 'text' : 'password'; target.textContent = input.type === 'password' ? 'Show' : 'Hide'; } }
+    else if (action === 'back-to-signin') { state.verifyEmail = null; state.register = false; render(); }
     else if (action === 'forgot-password') {
       event.preventDefault();
       const email = document.querySelector('#auth-form [name="email"]')?.value?.trim();
       if (!email) throw new Error('Enter your email address first.');
-      await account.createRecovery(email, `${location.origin}/`);
+      const result = await authClient.requestPasswordReset({ email, redirectTo: `${location.origin}/` });
+      if (result?.error) throw new Error(result.error.message || 'Unable to request password reset.');
       alert('Password reset instructions have been sent, if the email address is registered.');
     }
     else if (action === 'add-sale-line') {
@@ -961,7 +991,10 @@ async function start() {
   render();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
   try {
-    state.user = await account.get();
+    const sessionResult = await authClient.getSession();
+    if (sessionResult?.error) throw sessionResult.error;
+    state.user = sessionResult?.data?.user || sessionResult?.data?.session?.user || null;
+    if (!state.user) { render(); return; }
     await loadMyBusinesses();
     if (state.business) await navigate('dashboard');
     else render();
