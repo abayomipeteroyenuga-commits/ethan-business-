@@ -159,7 +159,7 @@ function finishBusy() {
 
 async function loadMyBusinesses() {
   const response = await onboardingRequest('/me');
-  state.user = response.user;
+  state.user = { ...(response.user || {}), ...(state.user || {}) };
   state.businesses = response.businesses || [];
   if (state.business) {
     const refreshed = state.businesses.find(item => item.id === state.business.id || item.teamId === state.business.teamId);
