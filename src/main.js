@@ -200,9 +200,9 @@ function shellMarkup(content) {
         </div>
         <nav class="main-nav">${navMarkup()}</nav>
         <div class="sidebar-bottom">
-          <div class="help-card"><div class="help-spark">✦</div><strong>Built for better business</strong><p>One workspace for your everyday operations.</p><a href="https://ethandigitalacademy.org" target="_blank" rel="noreferrer">Explore Ethan Digital ↗</a></div>
+          <div class="help-card"><div class="help-spark">✦</div><strong>Built for better business</strong><p>One workspace for your everyday operations.</p><a href="https://ethandigitals.org" target="_blank" rel="noreferrer">Explore Ethan Digital ↗</a></div>
           <button class="nav-item" data-action="logout"><span class="nav-icon">⇥</span><span>Sign out</span></button>
-          <div class="sidebar-foot">© ${new Date().getFullYear()} ETHAN DIGITAL ACADEMY</div>
+          <div class="sidebar-foot">© ${new Date().getFullYear()} ETHAN DIGITALS</div>
         </div>
       </aside>
       <main class="main-area">
@@ -273,7 +273,7 @@ function onboardingMarkup() {
           <div class="wide onboarding-note"><span>✦</span><p>Your business workspace is private. You control who joins and what each team member can access.</p></div>
           <button class="button primary wide" type="submit">Create my business workspace <span>→</span></button>
         </form>
-      </div><div class="onboarding-foot">SECURE SETUP · POWERED BY ETHAN DIGITAL ACADEMY</div>
+      </div><div class="onboarding-foot">SECURE SETUP · POWERED BY ETHAN DIGITALS</div>
     </div>`;
 }
 
