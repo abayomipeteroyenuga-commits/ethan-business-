@@ -115,15 +115,6 @@ const dateTimeText = value => {
 const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[ch]);
 const initials = value => String(value || 'E').split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
 
-function parseExecution(execution) {
-  let payload = {};
-  try { payload = execution.responseBody ? JSON.parse(execution.responseBody) : {}; } catch { payload = { message: execution.responseBody || 'The service returned an unreadable response.' }; }
-  const status = Number(execution.responseStatusCode || 200);
-  if (status >= 400) throw new Error(payload.error || payload.message || `Request failed (${status}).`);
-  if (payload.success === false || payload.ok === false) throw new Error(payload.error || payload.message || 'The request could not be completed.');
-  return payload;
-}
-
 async function apiRequest(url, { method = 'GET', body = null } = {}) {
   const tokenResult = await authClient.token();
   if (tokenResult?.error) throw new Error(tokenResult.error.message || 'Your session has expired. Please sign in again.');
