@@ -97,6 +97,10 @@ async function createSale(db, businessId, userId, body) {
   const client = await db.connect();
   try {
     await client.query("BEGIN");
+    if (body.customerId) {
+      const customer = await client.query("SELECT id FROM customers WHERE id=$1 AND business_id=$2", [body.customerId,businessId]);
+      if (!customer.rowCount) throw new Error("The selected customer does not belong to this business.");
+    }
     let subtotal = 0;
     const items = [];
     for (const item of body.items) {
@@ -155,6 +159,10 @@ async function createInvoice(db,businessId,body) {
   const client=await db.connect();
   try {
     await client.query("BEGIN");
+    if (body.customerId) {
+      const customer = await client.query("SELECT id FROM customers WHERE id=$1 AND business_id=$2", [body.customerId,businessId]);
+      if (!customer.rowCount) throw new Error("The selected customer does not belong to this business.");
+    }
     const items=body.items.map(item=>({description:String(item.description||"").trim(),quantity:num(item.quantity),unitPrice:num(item.unitPrice)}));
     if(items.some(i=>!i.description || i.quantity<=0 || i.unitPrice<0)) throw new Error("Check the invoice line details.");
     const subtotal=items.reduce((sum,i)=>sum+i.quantity*i.unitPrice,0);
