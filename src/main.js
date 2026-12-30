@@ -116,9 +116,10 @@ const esc = value => String(value ?? '').replace(/[&<>"']/g, ch => ({ '&': '&amp
 const initials = value => String(value || 'E').split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase();
 
 async function apiRequest(url, { method = 'GET', body = null } = {}) {
-  const tokenResult = await authClient.token();
-  if (tokenResult?.error) throw new Error(tokenResult.error.message || 'Your session has expired. Please sign in again.');
-  const token = tokenResult?.data?.token;
+  // Managed Neon Auth exposes the bearer JWT on getSession().data.session.token.
+  const sessionResult = await authClient.getSession();
+  if (sessionResult?.error) throw new Error(sessionResult.error.message || 'Your session has expired. Please sign in again.');
+  const token = sessionResult?.data?.session?.token;
   if (!token) throw new Error('Your session has expired. Please sign in again.');
   const response = await fetch(url, {
     method,
@@ -126,7 +127,7 @@ async function apiRequest(url, { method = 'GET', body = null } = {}) {
     body: body ? JSON.stringify(body) : undefined
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(result.error || 'The request could not be completed.');
+  if (!response.ok) throw new Error(result.error || result.message || 'The request could not be completed.');
   return result;
 }
 
@@ -661,14 +662,27 @@ async function registerAccount(name, email, password) {
 
 async function verifyAccount(form) {
   const otp = String(new FormData(form).get('otp') || '').trim();
-  if (!/^\\d{6}$/.test(otp)) throw new Error('Enter the six-digit verification code.');
-  const result = await authClient.emailOtp.verifyEmail({ email: state.verifyEmail, otp });
+  if (!/^\d{6}$/.test(otp)) throw new Error('Enter the six-digit verification code.');
+  const email = state.verifyEmail;
+  const result = await authClient.emailOtp.verifyEmail({ email, otp });
   if (result?.error) throw new Error(result.error.message || 'The verification code could not be accepted.');
-  state.authEmail = state.verifyEmail;
   state.verifyEmail = null;
   state.register = false;
-  setNotice('Your email has been verified. Sign in to continue.');
-  render();
+
+  // Neon can establish the session automatically after successful verification.
+  const sessionResult = await authClient.getSession();
+  if (sessionResult?.error) throw new Error(sessionResult.error.message || 'Email verified, but the session could not be loaded. Please sign in.');
+  state.user = sessionResult?.data?.user || sessionResult?.data?.session?.user || result?.data?.user || null;
+  if (state.user && sessionResult?.data?.session) {
+    await loadMyBusinesses();
+    if (state.business) await navigate('dashboard');
+    else render();
+    setNotice('Your email is verified. Welcome to ETHAN BUSINESS.');
+  } else {
+    state.authEmail = email;
+    setNotice('Your email has been verified. Sign in to continue.');
+    render();
+  }
 }
 
 async function signOut() {
